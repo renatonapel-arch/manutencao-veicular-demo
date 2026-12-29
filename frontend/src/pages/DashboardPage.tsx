@@ -77,6 +77,9 @@ export default function DashboardPage() {
           </div>
           <div className="kpi-value text-nv-ink text-4xl mt-4 num">{fmtBRL(dash.custo_total_mes)}</div>
           <div className="text-xs text-nv-soft mt-2">ticket médio {fmtBRL(dash.ticket_medio)}</div>
+          <div className="text-xs text-nv-soft mt-1">
+            + óleo, à parte: <b className="text-nv-ink num">{fmtBRL(dash.custo_oleo_mes)}</b> ({dash.trocas_oleo_mes} {dash.trocas_oleo_mes === 1 ? 'troca' : 'trocas'})
+          </div>
         </div>
 
         <div className="card card-lift p-5">

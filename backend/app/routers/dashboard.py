@@ -22,17 +22,20 @@ from ..schemas import DashboardFilial
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
-def _escopo(user: User, filial_id: Optional[int]) -> list:
+def _escopo(user: User, filial_id: Optional[int], oleo: bool = False) -> list:
     """Condições de escopo: deleted_at IS NULL + filial (RBAC) + exclui rascunho.
 
     Rascunho é OS incompleta que o usuário ainda está montando — não deve
     poluir custo total nem CPK. Uma OS "fdsfdsgfsdf" com valor R$ 34.223.450
     entrou nos agregados e destruiu o dashboard até corrigir isso.
+
+    Troca de óleo fica FORA dos números de conserto e é somada à parte (oleo=True).
     """
     conds = [
         OrdemServico.deleted_at.is_(None),
         OrdemServico.status != "rascunho",
     ]
+    conds.append(OrdemServico.tipo_os == "troca_oleo" if oleo else OrdemServico.tipo_os != "troca_oleo")
     restricao = escopo_filial(user)
     if restricao is not None:
         conds.append(OrdemServico.filial_id == restricao)
@@ -67,6 +70,9 @@ async def dashboard(
         OrdemServico.data_abertura >= inicio_mes,
         OrdemServico.status == "encerrada",
     ])
+    oleo_mes = _escopo(user, filial_id, oleo=True) + [OrdemServico.data_abertura >= inicio_mes]
+    custo_oleo_mes = await _soma(db, oleo_mes)
+    trocas_oleo_mes = await _conta(db, oleo_mes)
     count_mes = await _conta(db, escopo + [OrdemServico.data_abertura >= inicio_mes])
     ticket_medio_mes = (custo_mes / count_mes) if count_mes else Decimal("0")
 
@@ -246,6 +252,8 @@ async def dashboard(
         cpk_variacao_pct=variacao,
         custo_total_mes=custo_mes,
         os_no_mes=count_mes,
+        custo_oleo_mes=custo_oleo_mes,
+        trocas_oleo_mes=trocas_oleo_mes,
         ticket_medio=ticket_medio_mes.quantize(Decimal("0.01")),
         maior_os_mes=maior_mes,
         os_abertas=abertas,

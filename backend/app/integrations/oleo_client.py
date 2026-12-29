@@ -5,18 +5,23 @@ Cache local com TTL curto (30s por veículo, 5min para oficinas).
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
-from datetime import datetime
+import uuid
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any, Optional
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from ..config import settings
-from ..models import TrocaOleoCache, VeiculoSnapshot
+from ..models import (
+    AuditoriaOs, OficinaPadronizada, OrdemServico, OsItemLinha, User, VeiculoSnapshot,
+)
+from .oficinas_norm import normalize_office
 
 log = logging.getLogger("manutencao.oleo")
 
@@ -24,6 +29,10 @@ _OFIC_CACHE: dict[str, Any] = {"data": None, "ts": 0.0}
 _OLEO_CACHE: dict[int, tuple[float, list[dict]]] = {}
 _TTL_OFIC = 300  # 5 min
 _TTL_OLEO = 30   # 30 s
+
+ORIGEM_OLEO = "troca_oleo"
+LIMITE_TROCAS = 2000  # teto do endpoint do Troca de Óleo
+MAX_REMOCOES = 5
 
 
 async def _get_oleo(path: str, params: Optional[dict] = None) -> Optional[dict]:
@@ -67,7 +76,7 @@ async def listar_oficinas() -> list[dict]:
 
 async def fetch_oil_changes() -> list[dict]:
     """GET /admin/oil-changes — lista global de trocas."""
-    data = await _get_oleo("/api/v1/oil-data/changes")
+    data = await _get_oleo("/api/v1/oil-data/changes", params={"limit": LIMITE_TROCAS})
     if isinstance(data, list):
         return data
     return (data or {}).get("changes", []) or []
@@ -103,51 +112,121 @@ def _parse_iso(s: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _data_da_troca(t: dict) -> Optional[datetime]:
+    """Dia da troca ao meio-dia UTC: em Brasília (UTC-3) continua no mesmo dia."""
+    try:
+        d = date.fromisoformat(str(t.get("data_troca") or t.get("created_at"))[:10])
+    except ValueError:
+        return None
+    return datetime(d.year, d.month, d.day, 12, tzinfo=timezone.utc)
+
+
+async def espelhar_trocas_como_os(db: AsyncSession) -> dict:
+    """Cada troca registrada no módulo Troca de Óleo vira 1 OS `troca_oleo` já encerrada.
+
+    O Troca de Óleo é o dono do dado: aqui é só espelho (chave = id da troca).
+    Corrigiu lá, corrige aqui; apagou lá, sai daqui. OS excluída à mão aqui não volta.
+    Sem WhatsApp. O custo fica fora dos números de conserto (ver dashboard/timeline).
+    """
+    remotas = await fetch_oil_changes()
+    out = {"os_oleo_criadas": 0, "os_oleo_atualizadas": 0, "os_oleo_removidas": 0,
+           "sem_veiculo": 0, "total_remoto_trocas": len(remotas)}
+    if not remotas:  # Troca de Óleo fora do ar: não mexe em nada
+        return out
+
+    user = (await db.execute(select(User).where(User.email == "hudson@napel.local"))).scalar_one_or_none()
+    if not user:
+        user = (await db.execute(select(User).where(User.role == "admin").limit(1))).scalars().first()
+    if not user:
+        raise RuntimeError("Nenhum usuário admin cadastrado: não dá para atribuir a OS")
+
+    veiculos = {v.frota_external_id: v for v in (await db.execute(
+        select(VeiculoSnapshot).where(VeiculoSnapshot.frota_external_id.is_not(None))
+    )).scalars()}
+    oficinas = {o.nome_normalizado: o.id for o in (await db.execute(
+        select(OficinaPadronizada).where(OficinaPadronizada.nome_normalizado.is_not(None))
+    )).scalars()}
+    existentes = {o.origem_ref: o for o in (await db.execute(
+        select(OrdemServico).options(selectinload(OrdemServico.itens))
+        .where(OrdemServico.origem == ORIGEM_OLEO)
+    )).scalars()}
+
+    for t in sorted(remotas, key=lambda x: x["id"]):  # da mais antiga para a mais nova
+        ref, quando = str(t["id"]), _data_da_troca(t)
+        veic = veiculos.get(str(t.get("vehicle_id")))
+        if not veic or not quando:
+            out["sem_veiculo"] += 1
+            continue
+        valor = Decimal(str(t.get("valor") or 0)).quantize(Decimal("0.01"))
+        km = t.get("km_troca") or 0
+        nome = t.get("oficina_nome")
+        campos = {
+            "veiculo_id": veic.id, "km_veiculo": km, "valor_total": valor,
+            "data_abertura": quando, "data_encerramento": quando,
+            "oficina_id": oficinas.get(normalize_office(nome)) if nome else None,
+            "descricao_problema": f"Troca de óleo{f' na {nome}' if nome else ''}",
+            "origem_dados": {
+                "data": quando.date().isoformat(), "oficina": nome, "cidade": t.get("oficina_cidade"),
+                "km": km, "valor_total": str(valor), "sem_valor": not valor,
+                "observacao": t.get("observacao"),
+            },
+        }
+        os_ = existentes.get(ref)
+        if os_ is None:
+            os_ = OrdemServico(
+                request_id=uuid.uuid4(), filial_id=veic.filial_id, aberto_por_user_id=user.id,
+                tipo_os="troca_oleo", categoria="Troca de óleo", status="encerrada",
+                tipo_destino="oficina_terceirizada", km_api_snapshot=km,
+                desconto_ajuste=Decimal("0"), economia_napel_total=Decimal("0"),
+                origem=ORIGEM_OLEO, origem_ref=ref, **campos,
+            )
+            os_.itens = [OsItemLinha(
+                tipo_item="servico", descricao="Troca de óleo", quantidade=Decimal("1"),
+                valor_unitario=valor, subtotal=valor, garantia_dias=0,
+            )]
+            db.add(os_)
+            await db.flush()
+            db.add(AuditoriaOs(os_id=os_.id, operacao="criada-via-troca-oleo", filial_id=os_.filial_id,
+                               motivo=f"Troca #{ref} do módulo Troca de Óleo"))
+            out["os_oleo_criadas"] += 1
+        elif os_.deleted_at is None and os_.origem_dados | {"veiculo": os_.veiculo_id} != (
+            campos["origem_dados"] | {"veiculo": veic.id}
+        ):
+            if os_.veiculo_id != veic.id:
+                os_.filial_id = veic.filial_id
+            for k, v in campos.items():
+                setattr(os_, k, v)
+            for it in os_.itens:
+                it.valor_unitario = it.subtotal = valor
+            db.add(AuditoriaOs(os_id=os_.id, operacao="atualizada-via-troca-oleo", filial_id=os_.filial_id,
+                               motivo="Registro corrigido no módulo Troca de Óleo"))
+            out["os_oleo_atualizadas"] += 1
+
+    # Apagadas lá. Muitas de uma vez = resposta estranha da origem: não apaga, só avisa.
+    refs = {str(t["id"]) for t in remotas}
+    sumiram = [o for r, o in existentes.items() if r not in refs and o.deleted_at is None]
+    if len(remotas) >= LIMITE_TROCAS or len(sumiram) > MAX_REMOCOES:
+        if sumiram:
+            log.warning("Espelho do óleo: %d trocas sumiram da origem; nada removido", len(sumiram))
+    else:
+        for o in sumiram:
+            o.deleted_at = datetime.utcnow()
+            db.add(AuditoriaOs(os_id=o.id, operacao="removida-via-troca-oleo", filial_id=o.filial_id,
+                               motivo="Registro apagado no módulo Troca de Óleo"))
+        out["os_oleo_removidas"] = len(sumiram)
+
+    await db.commit()
+    log.info("Espelho do óleo: %s", out)
+    return out
+
+
 async def sync_trocas_oleo(db: AsyncSession) -> dict:
-    """Sincroniza trocas + atualiza km_atual via odometer-logs."""
-    trocas_remotas = await fetch_oil_changes()
+    """Botão do admin: espelha as trocas como OS + atualiza km_atual via odometer-logs."""
+    espelho = await espelhar_trocas_como_os(db)
     logs_remotos = await fetch_odometer_logs()
-    trocas_criadas = 0
     km_atualizado = 0
 
-    # 1) Insere trocas novas no cache (dedup por hash)
-    for t in trocas_remotas:
-        vehicle_id = t.get("vehicle_id")
-        if not vehicle_id:
-            continue
-        raw_dt = t.get("data_troca") or t.get("created_at")
-        # oil-data devolve date puro (YYYY-MM-DD) — completa com meia-noite
-        if raw_dt and len(str(raw_dt)) == 10:
-            raw_dt = f"{raw_dt}T00:00:00"
-        data_troca = _parse_iso(raw_dt)
-        if not data_troca:
-            continue
-        dedup = hashlib.sha256(
-            f"oleo-{vehicle_id}-{data_troca.isoformat()}-{t.get('km_troca','')}".encode()
-        ).hexdigest()[:32]
-
-        stmt = select(TrocaOleoCache).where(TrocaOleoCache.dedup_hash == dedup)
-        if (await db.execute(stmt)).scalar_one_or_none():
-            continue
-
-        stmt_v = select(VeiculoSnapshot).where(
-            VeiculoSnapshot.frota_external_id == str(vehicle_id)
-        )
-        veic = (await db.execute(stmt_v)).scalar_one_or_none()
-        if not veic:
-            continue
-
-        db.add(TrocaOleoCache(
-            veiculo_id=veic.id, placa=veic.placa,
-            data_troca=data_troca, km=t.get("km_troca"),
-            oficina_nome=t.get("oficina_nome"),
-            produto=t.get("observacao") or "Troca de óleo",
-            litros=None, valor=t.get("valor"),
-            dedup_hash=dedup,
-        ))
-        trocas_criadas += 1
-
-    # 2) Atualiza km_atual com a leitura mais recente por veículo
+    # Atualiza km_atual com a leitura mais recente por veículo
     km_por_veiculo: dict[str, tuple[int, datetime]] = {}
     for log_item in logs_remotos:
         vid = log_item.get("vehicle_id")
@@ -170,10 +249,9 @@ async def sync_trocas_oleo(db: AsyncSession) -> dict:
             km_atualizado += 1
 
     await db.commit()
-    log.info("Sync Óleo: %d trocas, %d km atualizados", trocas_criadas, km_atualizado)
+    log.info("Sync Óleo: %d km atualizados", km_atualizado)
     return {
-        "trocas_criadas": trocas_criadas,
+        **espelho,
         "km_atualizado": km_atualizado,
-        "total_remoto_trocas": len(trocas_remotas),
         "total_remoto_logs": len(logs_remotos),
     }

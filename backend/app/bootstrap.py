@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from .auth import hash_password
 from .database import Base, SessionLocal, engine
-from .models import MembroManutencao, User
+from .models import CATEGORIA_VALORES, MembroManutencao, TIPO_OS_VALORES, User
 
 log = logging.getLogger("manutencao.bootstrap")
 
@@ -29,6 +29,10 @@ async def init_database_async() -> None:
         await conn.run_sync(Base.metadata.create_all)
     log.info("Tabelas verificadas via metadata.create_all")
     await _migrate_v3_schema()
+
+
+def _sql_in(valores: tuple[str, ...]) -> str:
+    return ",".join(f"'{v}'" for v in valores)
 
 
 # SQL de migração v2→v3 — todos idempotentes (IF EXISTS / IF NOT EXISTS).
@@ -92,6 +96,12 @@ _MIGRATIONS_V3 = [
     # 4f) anexo excluído de forma suave (foto/NF subida por engano) — #0269
     "ALTER TABLE anexos_os ADD COLUMN IF NOT EXISTS excluido_em timestamptz",
     "ALTER TABLE anexos_os ADD COLUMN IF NOT EXISTS excluido_por integer",
+    # 4g) tipo/categoria "Troca de óleo": refaz os CHECK com a lista atual. DROP+ADD no mesmo
+    #     statement: se o ADD falhar, a regra antiga continua de pé.
+    "ALTER TABLE os_manutencao DROP CONSTRAINT IF EXISTS ck_os_tipo, "
+    f"ADD CONSTRAINT ck_os_tipo CHECK (tipo_os IN ({_sql_in(TIPO_OS_VALORES)}))",
+    "ALTER TABLE os_manutencao DROP CONSTRAINT IF EXISTS ck_os_categoria, "
+    f"ADD CONSTRAINT ck_os_categoria CHECK (categoria IS NULL OR categoria IN ({_sql_in(CATEGORIA_VALORES)}))",
     # 5) view de garantia ativa
     """CREATE OR REPLACE VIEW manutencao_garantia_ativa AS
         SELECT i.id AS item_id, o.id AS os_id, o.veiculo_id, o.oficina_id,

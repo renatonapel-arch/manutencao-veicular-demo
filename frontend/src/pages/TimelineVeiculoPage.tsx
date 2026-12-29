@@ -92,6 +92,7 @@ export default function TimelineVeiculoPage() {
             <div>
               <div className="kpi-label">Custo 12m</div>
               <div className="text-lg font-bold font-mono num text-nv-ink mt-1">{fmtBRL(timeline.custo_12m)}</div>
+              <div className="text-[11px] text-nv-soft">+ óleo {fmtBRL(timeline.custo_oleo_12m)}</div>
             </div>
             <div>
               <div className="kpi-label">CPK</div>

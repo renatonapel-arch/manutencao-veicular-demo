@@ -250,6 +250,7 @@ class VeiculoTimeline(BaseModel):
     warnings: List[str] = []
     total_os: int
     custo_12m: Decimal
+    custo_oleo_12m: Decimal = Decimal("0")  # à parte: não entra em custo_12m
     cpk: Decimal
 
 
@@ -261,6 +262,8 @@ class DashboardFilial(BaseModel):
     cpk_variacao_pct: float
     custo_total_mes: float
     os_no_mes: int
+    custo_oleo_mes: float = 0  # à parte: não entra em custo_total_mes
+    trocas_oleo_mes: int = 0
     ticket_medio: float
     maior_os_mes: float
     os_abertas: int

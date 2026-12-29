@@ -25,8 +25,10 @@ const TABS = [
 
 const CATEGORIAS = [
   'Motor', 'Pneu', 'Pastilha / Lona', 'Relação', 'Lâmpadas',
-  'Elétrica', 'Bateria', 'Empilhadeira', 'Embreagem', 'Outros',
+  'Elétrica', 'Bateria', 'Empilhadeira', 'Embreagem', 'Troca de óleo', 'Outros',
 ]
+
+const SEM_OLEO = '__sem_oleo'
 
 export default function ListaOSPage() {
   const { filialId } = useFilial()
@@ -42,7 +44,8 @@ export default function ListaOSPage() {
       const params = new URLSearchParams()
       if (q) params.set('q', q)
       if (status) params.set('status', status)
-      if (categoria) params.set('categoria', categoria)
+      if (categoria === SEM_OLEO) params.set('sem_oleo', 'true')
+      else if (categoria) params.set('categoria', categoria)
       if (filialId) params.set('filial_id', String(filialId))
       params.set('limit', String(limit))
       params.set('offset', String(offset))
@@ -73,6 +76,7 @@ export default function ListaOSPage() {
           onChange={e => { setCategoria(e.target.value); setOffset(0) }}
         >
           <option value="">Categoria: todas</option>
+          <option value={SEM_OLEO}>Todas, menos óleo</option>
           {CATEGORIAS.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
         <div className="flex-1" />

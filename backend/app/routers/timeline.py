@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from ..database import get_db
 from ..dependencies import check_filial_access, get_current_user
-from ..models import OrdemServico, TrocaOleoCache, User, VeiculoSnapshot
+from ..models import OrdemServico, User, VeiculoSnapshot
 from ..schemas import TimelineItem, VeiculoOut, VeiculoTimeline
 
 router = APIRouter(prefix="/veiculos", tags=["timeline"])
@@ -40,6 +40,7 @@ async def get_timeline(
                 OrdemServico.veiculo_id == veiculo_id,
                 OrdemServico.deleted_at.is_(None),
                 OrdemServico.status != "rascunho",
+                OrdemServico.tipo_os != "troca_oleo",
             )
             .order_by(OrdemServico.data_abertura.desc())
             .limit(50)
@@ -61,27 +62,32 @@ async def get_timeline(
     except Exception as e:
         warnings.append(f"OS-Manutenção indisponível: {e}")
 
-    # ---- Fonte 2: Troca de óleo (cache do app dedicado) ----
+    # ---- Fonte 2: Troca de óleo (OS espelhada do módulo Troca de Óleo) ----
+    custo_oleo_12m = Decimal("0")
     try:
-        stmt = (
-            select(TrocaOleoCache)
-            .where(TrocaOleoCache.veiculo_id == veiculo_id)
-            .order_by(TrocaOleoCache.data_troca.desc())
-            .limit(30)
+        trocas = list((await db.execute(
+            select(OrdemServico)
+            .where(
+                OrdemServico.veiculo_id == veiculo_id,
+                OrdemServico.deleted_at.is_(None),
+                OrdemServico.tipo_os == "troca_oleo",
+            )
+            .order_by(OrdemServico.data_abertura.desc())
+        )).scalars().all())
+        um_ano = datetime.utcnow() - timedelta(days=365)
+        custo_oleo_12m = sum(
+            (t.valor_total for t in trocas if t.data_abertura.replace(tzinfo=None) >= um_ano), Decimal("0"),
         )
-        trocas = list((await db.execute(stmt)).scalars().all())
-        for t in trocas:
+        for t in trocas[:30]:
+            oficina = (t.origem_dados or {}).get("oficina")
             items.append(TimelineItem(
                 tipo="troca_oleo",
-                data=t.data_troca,
-                titulo=f"Troca de óleo — {t.produto or 'Lubrax'}",
-                descricao=(
-                    f"{t.oficina_nome or '—'} · km {t.km:,}".replace(",", ".")
-                    if t.km else (t.oficina_nome or "")
-                ),
-                valor=t.valor,
-                status="encerrada",
-                oficina=t.oficina_nome,
+                data=t.data_abertura,
+                titulo=f"OS #{t.id} · Troca de óleo",
+                descricao=f"{oficina or '—'} · km {t.km_veiculo:,}".replace(",", "."),
+                valor=t.valor_total,
+                status=t.status,
+                oficina=oficina,
                 ref_id=t.id,
             ))
     except Exception as e:
@@ -142,6 +148,6 @@ async def get_timeline(
     return VeiculoTimeline(
         veiculo=VeiculoOut.model_validate(v),
         items=items, warnings=warnings,
-        total_os=total_os, custo_12m=custo_12m,
+        total_os=total_os, custo_12m=custo_12m, custo_oleo_12m=custo_oleo_12m,
         cpk=Decimal(str(round(float(cpk), 2))),
     )

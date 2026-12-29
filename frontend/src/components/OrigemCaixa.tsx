@@ -8,6 +8,26 @@ import { fmtBRL } from './Badges'
 
 export const ehCaixa = (os: any) => os?.origem === 'caixa_interno'
 
+/** OS espelhada do módulo Troca de Óleo: nasce encerrada, o dono do dado é lá. */
+export const ehOleo = (os: any) => os?.origem === 'troca_oleo'
+
+export function OrigemOleoCard({ os, className = '' }: { os: any; className?: string }) {
+  if (!ehOleo(os)) return null
+  const d = os.origem_dados || {}
+  return (
+    <div className={`bg-nv-surface border border-nv-border border-l-4 border-l-nv-primary rounded-lg p-3 ${className}`}>
+      <div className="text-[10px] uppercase tracking-wider text-nv-soft mb-2">Origem · Módulo Troca de Óleo</div>
+      <div className="text-[13px] font-medium mb-1">
+        {[d.oficina, d.cidade].filter(Boolean).join(' · ') || 'Oficina não informada'}
+      </div>
+      <div className="text-[12px] text-nv-soft">
+        {d.sem_valor && <><b className="text-nv-warn">Registrada sem valor.</b> </>}
+        O comprovante fica no Troca de Óleo. Para corrigir, altere lá: aqui atualiza sozinho em até 1 hora.
+      </div>
+    </div>
+  )
+}
+
 export const OrigemChip = ({ os }: { os: any }) =>
   ehCaixa(os) ? <span className="pill pill-warn" title="Compra do Caixa Interno — conferir">Caixa</span> : null
 

@@ -5,7 +5,7 @@ import { api } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { fmtBRL, fmtDataHora, FilialChip, StatusBadge, TipoBadge } from '../../components/Badges'
 import AnexoViewer, { AnexoVisual, nfMaisRecente } from '../../components/AnexoViewer'
-import { OrigemCaixaCard, OrigemChip } from '../../components/OrigemCaixa'
+import { ehOleo, OrigemCaixaCard, OrigemChip, OrigemOleoCard } from '../../components/OrigemCaixa'
 import ServicoAnterior from '../../components/ServicoAnterior'
 import { useExcluirAnexo } from '../../components/ExcluirAnexo'
 
@@ -171,6 +171,8 @@ export default function MobileDetalheOSPage() {
       {/* Origem — compra do Caixa Interno que virou OS (#0233); só aparece nessas OS */}
       <OrigemCaixaCard os={os} podeConferir={['admin', 'aprovador'].includes(user?.role || '')}
                        conferindo={transicionar.isPending} onConferir={() => executarTransicao('conferir')} />
+
+      <OrigemOleoCard os={os} />
 
       {/* Descrição */}
       {os.descricao_problema && (
@@ -348,7 +350,7 @@ export default function MobileDetalheOSPage() {
       </div>
 
       {/* Anexos — sempre disponíveis após a criação */}
-      <div className="bg-nv-surface border border-nv-border rounded-lg p-3">
+      <div className={`bg-nv-surface border border-nv-border rounded-lg p-3 ${ehOleo(os) ? 'hidden' : ''}`}>
         <div className="text-[10px] uppercase tracking-wider text-nv-soft mb-2">Anexos</div>
 
         {/* Fotos */}

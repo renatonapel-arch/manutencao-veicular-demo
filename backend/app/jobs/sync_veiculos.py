@@ -15,6 +15,7 @@ import logging
 import os
 
 from ..database import run_async_job
+from ..integrations.oleo_client import espelhar_trocas_como_os
 from ..integrations.patrimonial_client import sync_veiculos
 
 log = logging.getLogger("manutencao.scheduler")
@@ -27,6 +28,18 @@ def sync_veiculos_job() -> None:
         log.info("Sync Frota automático: %s", result)
     except Exception as e:
         log.warning("Sync Frota automático falhou (tenta de novo na próxima hora): %s", e)
+
+
+def espelhar_oleo_job() -> None:
+    """Troca de óleo registrada no módulo dela vira OS aqui, sem ninguém clicar.
+
+    Antes só rodava pelo botão do admin e parou em 30/06/2026. Não mexe no km dos
+    veículos (isso segue no botão): km novo dispararia preventiva sozinho.
+    """
+    try:
+        run_async_job(espelhar_trocas_como_os)
+    except Exception as e:
+        log.warning("Espelho do óleo falhou (tenta de novo na próxima hora): %s", e)
 
 
 def start_scheduler() -> None:
@@ -42,5 +55,6 @@ def start_scheduler() -> None:
 
     sched = BackgroundScheduler(timezone="UTC")
     sched.add_job(sync_veiculos_job, trigger=CronTrigger(minute=0), id="sync-frota-veiculos")
+    sched.add_job(espelhar_oleo_job, trigger=CronTrigger(minute=7), id="espelho-troca-oleo")
     sched.start()
-    log.info("Scheduler iniciado: sync Frota de hora em hora (minuto 0)")
+    log.info("Scheduler iniciado: sync Frota (minuto 0) e trocas de óleo (minuto 7), de hora em hora")

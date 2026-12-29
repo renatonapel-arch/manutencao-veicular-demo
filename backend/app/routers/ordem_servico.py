@@ -140,6 +140,7 @@ async def list_os(
     status: Optional[str] = Query(default=None),
     tipo: Optional[str] = Query(default=None),
     categoria: Optional[str] = Query(default=None),
+    sem_oleo: bool = Query(default=False),
     veiculo_id: Optional[int] = Query(default=None),
     oficina_id: Optional[int] = Query(default=None),
     q: Optional[str] = Query(default=None),
@@ -189,6 +190,8 @@ async def list_os(
         base = base.where(OrdemServico.tipo_os == tipo)
     if categoria:
         base = base.where(OrdemServico.categoria == categoria)
+    if sem_oleo:
+        base = base.where(OrdemServico.tipo_os != "troca_oleo")
     if veiculo_id:
         base = base.where(OrdemServico.veiculo_id == veiculo_id)
     if oficina_id:

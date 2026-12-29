@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { fmtBRL, fmtDataHora, FilialChip, StatusBadge, TipoBadge } from '../components/Badges'
 import AnexoViewer, { AnexoVisual, nfMaisRecente } from '../components/AnexoViewer'
-import { OrigemCaixaCard, OrigemChip } from '../components/OrigemCaixa'
+import { ehOleo, OrigemCaixaCard, OrigemChip, OrigemOleoCard } from '../components/OrigemCaixa'
 import { useExcluirAnexo } from '../components/ExcluirAnexo'
 import ServicoAnterior from '../components/ServicoAnterior'
 
@@ -210,6 +210,8 @@ export default function DetalheOSPage() {
           {/* Origem — compra do Caixa Interno que virou OS (#0233); só aparece nessas OS */}
           <OrigemCaixaCard os={os} podeConferir={isGestor} conferindo={transicaoMut.isPending}
                            onConferir={() => executarTransicao('conferir')} />
+
+          <OrigemOleoCard os={os} />
 
           {/* Veículo */}
           <div className="card p-5">
@@ -418,8 +420,8 @@ export default function DetalheOSPage() {
             )}
           </div>
 
-          {/* Anexos */}
-          <div className="card p-5">
+          {/* Anexos (os do óleo ficam no módulo Troca de Óleo) */}
+          <div className={`card p-5 ${ehOleo(os) ? 'hidden' : ''}`}>
             <div className="kpi-label mb-3">5 · Anexos</div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -473,8 +475,8 @@ export default function DetalheOSPage() {
           </div>
         </div>
 
-        {/* Sidebar histórico */}
-        <div className="card p-5 self-start">
+        {/* Sidebar histórico (óleo já nasce encerrada: nada a validar) */}
+        {!ehOleo(os) && <div className="card p-5 self-start">
           <div className="kpi-label mb-3">Validação para encerrar</div>
           <div className="space-y-1.5 text-[12px]">
             <div className={`flex items-center gap-2 ${temFoto ? 'text-nv-success' : 'text-nv-soft'}`}>
@@ -500,7 +502,7 @@ export default function DetalheOSPage() {
               {os.motivo_aprovacao === 'auto' ? '⚡ Auto-aprovada (abaixo do teto)' : '✓ Aprovada manualmente'}
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* Modal Alerta */}

@@ -45,7 +45,8 @@ async def oficina_stats(
         func.count(OrdemServico.id).label("total_os"),
         func.coalesce(func.sum(OrdemServico.valor_total), 0).label("custo_total"),
         func.coalesce(func.avg(OrdemServico.valor_total), 0).label("ticket_medio"),
-    ).where(OrdemServico.oficina_id == oid)
+    ).where(OrdemServico.oficina_id == oid, OrdemServico.tipo_os != "troca_oleo",
+            OrdemServico.deleted_at.is_(None))
     row = (await db.execute(stmt)).one()
     return {
         "id": of.id, "nome": of.nome,

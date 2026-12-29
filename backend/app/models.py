@@ -29,6 +29,7 @@ TIPO_OS_VALORES = (
     "devolucao",
     "sinistro",   # v3: pipefy Custos - Sinistros
     "recall",     # v3: pipefy Custos - Recalls
+    "troca_oleo",  # espelho do módulo Troca de Óleo (nunca aberta à mão)
 )
 
 STATUS_OS_VALORES = (
@@ -62,6 +63,7 @@ CATEGORIA_VALORES = (
     # 10 valores do campo "Tipo" do pipe Custos - Manutenção Veiculos (Pipefy)
     "Motor", "Pneu", "Pastilha / Lona", "Relação", "Lâmpadas",
     "Elétrica", "Bateria", "Empilhadeira", "Embreagem", "Outros",
+    "Troca de óleo",  # só pelo espelho do módulo Troca de Óleo
 )
 
 MOTIVO_APROVACAO_VALORES = ("manual", "auto")

@@ -19,6 +19,7 @@ const TP_LABELS: Record<string, string> = {
   devolucao: 'Devolução',
   sinistro: 'Sinistro',
   recall: 'Recall',
+  troca_oleo: 'Troca de óleo',
 }
 
 const SRC_LABELS: Record<string, string> = {
