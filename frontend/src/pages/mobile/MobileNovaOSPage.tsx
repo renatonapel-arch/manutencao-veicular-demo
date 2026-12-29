@@ -1,9 +1,10 @@
 import { nomeFilial } from '../../filiais'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
 import { CATEGORIAS } from '../../categorias'
+import { itensDe, lerPreenchida } from '../../preenchida'
 
 function uuid4(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -25,7 +26,8 @@ export default function MobileNovaOSPage() {
   const [veiculoId, setVeiculoId] = useState<number | ''>('')
   const [tipoOs, setTipoOs] = useState<'corretiva_manual' | 'preventiva_automatica'>('corretiva_manual')
   const [categoria, setCategoria] = useState('')
-  const [descricao, setDescricao] = useState('')
+  const [pre] = useState(() => lerPreenchida(window.location.search))
+  const [descricao, setDescricao] = useState(pre?.descricao || '')
   const [km, setKm] = useState<number>(0)
   const [erro, setErro] = useState('')
 
@@ -42,6 +44,12 @@ export default function MobileNovaOSPage() {
     if (v && km === 0) setKm(v.km_atual || 0)
   }
 
+  // Veio das Pendências SIGE: escolhe o veículo sozinho quando a lista chega
+  useEffect(() => {
+    const v = pre && !veiculoId && (veiculos || []).find((x: any) => x.placa === pre.placa)
+    if (v) onSelectVeiculo(v.id)
+  }, [veiculos])
+
   const createMut = useMutation({
     mutationFn: async () => {
       const request_id = uuid4()
@@ -52,6 +60,7 @@ export default function MobileNovaOSPage() {
         categoria,
         km_veiculo: Number(km),
         descricao_problema: descricao || null,
+        itens: itensDe(pre),
       }, { headers: { 'Idempotency-Key': request_id } }).then(r => r.data)
       // Já abre em seguida — vira aviso pro gestor (WhatsApp) em vez de
       // ficar parada sem ninguém saber.
@@ -69,6 +78,11 @@ export default function MobileNovaOSPage() {
   return (
     <section className="flex flex-col h-full">
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-3">
+        {pre && (
+          <div className="border border-nv-primary bg-nv-surface-2 rounded p-3 text-sm">
+            Pagamento do SIGE: <b>{pre.valorTexto}</b>. Este valor já entra na OS. Confira o veículo e escolha a categoria.
+          </div>
+        )}
         <div className="text-[11px] uppercase tracking-wider text-nv-soft font-medium">Veículo</div>
         <select
           value={veiculoId}
