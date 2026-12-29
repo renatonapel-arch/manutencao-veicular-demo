@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { FilialChip } from '../components/Badges'
 import { CATEGORIAS } from '../categorias'
+import { itensDe, lerPreenchida } from '../preenchida'
 
 function uuid4(): string {
   // RFC4122 v4 simples (não-crypto, ok pra demo)
@@ -33,7 +34,8 @@ export default function NovaOSPage() {
   const [tipoOs, setTipoOs] = useState<'corretiva_manual' | 'preventiva_automatica'>('corretiva_manual')
   const [categoria, setCategoria] = useState<string>('')
   const [urgencia, setUrgencia] = useState<string>('')
-  const [descricao, setDescricao] = useState('')
+  const [pre] = useState(() => lerPreenchida(window.location.search))
+  const [descricao, setDescricao] = useState(pre?.descricao || '')
   const [km, setKm] = useState<number>(0)
   const [erro, setErro] = useState('')
 
@@ -46,6 +48,12 @@ export default function NovaOSPage() {
     if (v && km === 0) setKm(v.km_atual || 0)
   }
 
+  // Veio das Pendências SIGE: escolhe o veículo sozinho quando a lista chega
+  useEffect(() => {
+    const v = pre && !veiculoId && (veiculos || []).find((x: any) => x.placa === pre.placa)
+    if (v) onSelectVeiculo(v.id)
+  }, [veiculos])
+
   const createMut = useMutation({
     mutationFn: async () => {
       const request_id = uuid4()
@@ -57,6 +65,7 @@ export default function NovaOSPage() {
         urgencia: urgencia || null,
         km_veiculo: Number(km),
         descricao_problema: descricao || null,
+        itens: itensDe(pre),
       }, {
         headers: { 'Idempotency-Key': request_id },
       }).then(r => r.data)
@@ -83,6 +92,11 @@ export default function NovaOSPage() {
       </div>
 
       <div className="space-y-3">
+        {pre && (
+          <div className="border border-nv-primary bg-nv-surface-2 rounded p-3 text-sm">
+            Pagamento do SIGE: <b>{pre.valorTexto}</b>. Este valor já entra na OS. Confira o veículo e escolha a categoria.
+          </div>
+        )}
         {/* Veículo + filial + km */}
         <div className="card p-5">
           <div className="kpi-label mb-3">1 · Veículo</div>
